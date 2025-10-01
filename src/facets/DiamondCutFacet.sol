@@ -28,7 +28,7 @@ contract DiamondCutFacet is IDiamondCut {
             } else if (facetCut.action == FacetCutAction.Replace) {
                 replaceFacet(ds, facetCut.facetAddress, facetCut.functionSelectors);
             } else if (facetCut.action == FacetCutAction.Remove) {
-                removeFacet(ds, facetCut.facetAddress, facetCut.functionSelectors);
+                removeFacet(ds, facetCut.functionSelectors);
             }
         }
 
@@ -65,39 +65,60 @@ contract DiamondCutFacet is IDiamondCut {
         bytes4[] memory _functionSelectors
     ) internal {
         require(_facetAddress != address(0), "Facet address cannot be zero");
-        require(ds.facetToSelectors[_facetAddress].length != 0, "Facet does not exist");
 
         for (uint256 i = 0; i < _functionSelectors.length; i++) {
-            address oldFacetAddress = ds.selectorToFacet[_functionSelectors[i]];
+            bytes4 selector = _functionSelectors[i];
+            address oldFacetAddress = ds.selectorToFacet[selector];
             require(oldFacetAddress != address(0), "Function selector does not exist");
-            ds.selectorToFacet[_functionSelectors[i]] = _facetAddress;
-        }
-    }
+            ds.selectorToFacet[selector] = _facetAddress;
 
-    /// @notice Internal function to remove a facet
-    function removeFacet(
-        DiamondStorage.DiamondState storage ds,
-        address _facetAddress,
-        bytes4[] memory _functionSelectors
-    ) internal {
-        require(_facetAddress == address(0), "Remove facet address must be zero");
-        require(ds.facetToSelectors[_facetAddress].length != 0, "Facet does not exist");
-
-        for (uint256 i = 0; i < _functionSelectors.length; i++) {
-            address oldFacetAddress = ds.selectorToFacet[_functionSelectors[i]];
-            require(oldFacetAddress != address(0), "Function selector does not exist");
-            delete ds.selectorToFacet[_functionSelectors[i]];
-        }
-
-        // Remove facet from facetAddresses array
-        for (uint256 i = 0; i < ds.facetAddresses.length; i++) {
-            if (ds.facetAddresses[i] == _facetAddress) {
-                ds.facetAddresses[i] = ds.facetAddresses[ds.facetAddresses.length - 1];
-                ds.facetAddresses.pop();
-                break;
+            bytes4[] storage oldSelectors = ds.facetToSelectors[oldFacetAddress];
+            for (uint j = 0; j < oldSelectors.length; j++) {
+                if (oldSelectors[j] == selector) {
+                    oldSelectors[j] = oldSelectors[oldSelectors.length - 1];
+                    oldSelectors.pop();
+                    break;
+                }
             }
         }
 
-        delete ds.facetToSelectors[_facetAddress];
+        ds.facetToSelectors[_facetAddress] = _functionSelectors;
+    }
+
+    /// @notice Internal function to remove function selectors
+    function removeFacet(
+        DiamondStorage.DiamondState storage ds,
+        bytes4[] memory _functionSelectors
+    ) internal {
+        for (uint256 i = 0; i < _functionSelectors.length; i++) {
+            bytes4 selector = _functionSelectors[i];
+            address oldFacetAddress = ds.selectorToFacet[selector];
+            require(oldFacetAddress != address(0), "Function selector does not exist");
+
+            // Remove selector from selectorToFacet mapping
+            delete ds.selectorToFacet[selector];
+
+            // Remove selector from facetToSelectors mapping
+            bytes4[] storage selectors = ds.facetToSelectors[oldFacetAddress];
+            for (uint j = 0; j < selectors.length; j++) {
+                if (selectors[j] == selector) {
+                    selectors[j] = selectors[selectors.length - 1];
+                    selectors.pop();
+                    break;
+                }
+            }
+
+            // If facet has no more functions, remove it from facetAddresses
+            if (selectors.length == 0) {
+                delete ds.facetToSelectors[oldFacetAddress];
+                for (uint j = 0; j < ds.facetAddresses.length; j++) {
+                    if (ds.facetAddresses[j] == oldFacetAddress) {
+                        ds.facetAddresses[j] = ds.facetAddresses[ds.facetAddresses.length - 1];
+                        ds.facetAddresses.pop();
+                        break;
+                    }
+                }
+            }
+        }
     }
 }
